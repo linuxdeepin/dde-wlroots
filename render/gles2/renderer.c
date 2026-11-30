@@ -551,7 +551,12 @@ struct wlr_renderer *wlr_gles2_renderer_create(struct wlr_egl *egl) {
 		free(renderer);
 		return NULL;
 	}
-	if (!check_gl_ext(exts_str, "GL_EXT_unpack_subimage")) {
+	EGLint gles_version = 0;
+	bool has_unpack_subimage = check_gl_ext(exts_str, "GL_EXT_unpack_subimage") ||
+		(eglQueryContext(renderer->egl->display, renderer->egl->context,
+			EGL_CONTEXT_CLIENT_VERSION, &gles_version) == EGL_TRUE &&
+			gles_version >= 3);
+	if (!has_unpack_subimage) {
 		wlr_log(WLR_ERROR, "GL_EXT_unpack_subimage not supported");
 		free(renderer);
 		return NULL;
