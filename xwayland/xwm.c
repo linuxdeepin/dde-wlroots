@@ -2437,18 +2437,33 @@ void xwm_destroy(struct wlr_xwm *xwm) {
 
 	if (xwm->seat) {
 		if (xwm->seat->selection_source &&
-				data_source_is_xwayland(xwm->seat->selection_source)) {
+				data_source_is_from_xwm(xwm->seat->selection_source, xwm)) {
 			wlr_seat_set_selection(xwm->seat, NULL,
 				wl_display_next_serial(xwm->xwayland->wl_display));
 		}
 
 		if (xwm->seat->primary_selection_source &&
-				primary_selection_source_is_xwayland(
-					xwm->seat->primary_selection_source)) {
+				primary_selection_source_is_from_xwm(
+					xwm->seat->primary_selection_source, xwm)) {
 			wlr_seat_set_primary_selection(xwm->seat, NULL,
 				wl_display_next_serial(xwm->xwayland->wl_display));
 		}
+	}
 
+	/*
+	 * Unlink the seat listeners owned by this xwm directly.
+	 * wlr_xwayland_set_seat() only updates xwayland->xwm, so a stale xwm that
+	 * was already replaced or detached would keep its listeners registered on
+	 * the seat. A later selection event would then call into freed xwm memory.
+	 */
+	xwm_set_seat(xwm, NULL);
+
+	/*
+	 * Only clear the xwayland's seat while this xwm is still the one
+	 * registered on it. Destroying an older xwm must not detach the active
+	 * one.
+	 */
+	if (xwm->xwayland->xwm == xwm) {
 		wlr_xwayland_set_seat(xwm->xwayland, NULL);
 	}
 
@@ -2466,6 +2481,7 @@ void xwm_destroy(struct wlr_xwm *xwm) {
 	}
 	if (xwm->event_source) {
 		wl_event_source_remove(xwm->event_source);
+		xwm->event_source = NULL;
 	}
 #if HAVE_XCB_ERRORS
 	if (xwm->errors_context) {
@@ -2490,7 +2506,14 @@ void xwm_destroy(struct wlr_xwm *xwm) {
 		pending_startup_id_destroy(pending);
 	}
 
-	xwm->xwayland->xwm = NULL;
+	/*
+	 * Only detach this xwm from the xwayland if it is still the registered
+	 * one. A failed xwm_create() calls xwm_destroy() before the new xwm is
+	 * assigned, and must not clear the pointer to the previous xwm.
+	 */
+	if (xwm->xwayland->xwm == xwm) {
+		xwm->xwayland->xwm = NULL;
+	}
 	free(xwm);
 }
 
@@ -3116,6 +3139,10 @@ xcb_connection_t *wlr_xwayland_get_xwm_connection(
 }
 
 void xwm_schedule_flush(struct wlr_xwm *xwm) {
+	if (xwm == NULL || xwm->xcb_conn == NULL) {
+		return;
+	}
+
 	struct pollfd pollfd = {
 		.fd = xcb_get_file_descriptor(xwm->xcb_conn),
 		.events = POLLOUT,
@@ -3128,6 +3155,10 @@ void xwm_schedule_flush(struct wlr_xwm *xwm) {
 	// If we can write immediately, do so
 	if (pollfd.revents & POLLOUT) {
 		xcb_flush(xwm->xcb_conn);
+		return;
+	}
+
+	if (xwm->event_source == NULL) {
 		return;
 	}
 
