@@ -261,7 +261,7 @@ static struct wlr_egl *egl_create(void) {
 }
 
 static bool egl_init_display(struct wlr_egl *egl, EGLDisplay display,
-		bool allow_software) {
+		bool allow_software, bool *supports_context_minor_version) {
 	egl->display = display;
 
 	EGLint major, minor;
@@ -295,6 +295,11 @@ static bool egl_init_display(struct wlr_egl *egl, EGLDisplay display,
 
 	egl->exts.EXT_create_context_robustness =
 		check_egl_ext(display_exts_str, "EGL_EXT_create_context_robustness");
+
+	if (supports_context_minor_version != NULL) {
+		*supports_context_minor_version = (major > 1 || (major == 1 && minor >= 5)) ||
+			check_egl_ext(display_exts_str, "EGL_KHR_create_context");
+	}
 
 	const char *device_exts_str = NULL, *driver_name = NULL;
 	if (egl->exts.EXT_device_query) {
@@ -401,7 +406,8 @@ static bool egl_init(struct wlr_egl *egl, EGLenum platform,
 		return false;
 	}
 
-	if (!egl_init_display(egl, display, allow_software)) {
+	bool supports_context_minor_version = false;
+	if (!egl_init_display(egl, display, allow_software, &supports_context_minor_version)) {
 		if (egl->exts.KHR_display_reference) {
 			eglTerminate(display);
 		}
@@ -409,9 +415,10 @@ static bool egl_init(struct wlr_egl *egl, EGLenum platform,
 	}
 
 	size_t atti = 0;
-	EGLint attribs[7];
+	EGLint attribs[9];
 	attribs[atti++] = EGL_CONTEXT_CLIENT_VERSION;
-	attribs[atti++] = 2;
+	const size_t version_index = atti;
+	attribs[atti++] = supports_context_minor_version ? 3 : 2;
 
 	// Request a high priority context if possible
 	// TODO: only do this if we're running as the DRM master
@@ -429,11 +436,25 @@ static bool egl_init(struct wlr_egl *egl, EGLenum platform,
 		attribs[atti++] = EGL_LOSE_CONTEXT_ON_RESET_EXT;
 	}
 
+	const size_t fallback_end = atti;
+	if (supports_context_minor_version) {
+		// Texture gather needs GLES 3.1. Keep the legacy GLES 2 fallback.
+		attribs[atti++] = EGL_CONTEXT_MINOR_VERSION_KHR;
+		attribs[atti++] = 1;
+	}
 	attribs[atti++] = EGL_NONE;
 	assert(atti <= sizeof(attribs)/sizeof(attribs[0]));
 
 	egl->context = eglCreateContext(egl->display, EGL_NO_CONFIG_KHR,
 		EGL_NO_CONTEXT, attribs);
+	if (egl->context == EGL_NO_CONTEXT && supports_context_minor_version) {
+		wlr_log(WLR_INFO,
+			"Failed to create GLES 3.1 EGL context, falling back to GLES 2");
+		attribs[version_index] = 2;
+		attribs[fallback_end] = EGL_NONE;
+		egl->context = eglCreateContext(egl->display, EGL_NO_CONFIG_KHR,
+			EGL_NO_CONTEXT, attribs);
+	}
 	if (egl->context == EGL_NO_CONTEXT) {
 		wlr_log(WLR_ERROR, "Failed to create EGL context");
 		return false;
@@ -635,7 +656,7 @@ struct wlr_egl *wlr_egl_create_with_context(EGLDisplay display,
 		return NULL;
 	}
 
-	if (!egl_init_display(egl, display, true)) {
+	if (!egl_init_display(egl, display, true, NULL)) {
 		free(egl);
 		return NULL;
 	}
