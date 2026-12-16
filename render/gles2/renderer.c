@@ -484,6 +484,14 @@ static bool check_gl_ext(const char *exts, const char *ext) {
 	return false;
 }
 
+static bool is_gles3_or_newer(const char *version_str) {
+	if (version_str == NULL) {
+		return false;
+	}
+	int major = 0, minor = 0;
+	return sscanf(version_str, "OpenGL ES %d.%d", &major, &minor) == 2 && major >= 3;
+}
+
 static void load_gl_proc(void *proc_ptr, const char *name) {
 	void *proc = (void *)eglGetProcAddress(name);
 	if (proc == NULL) {
@@ -535,8 +543,9 @@ struct wlr_renderer *wlr_gles2_renderer_create(struct wlr_egl *egl) {
 	renderer->exts_str = exts_str;
 	renderer->drm_fd = -1;
 
+	const char *version_str = (const char *)glGetString(GL_VERSION);
 	wlr_log(WLR_INFO, "Creating GLES2 renderer");
-	wlr_log(WLR_INFO, "Using %s", glGetString(GL_VERSION));
+	wlr_log(WLR_INFO, "Using %s", version_str ? version_str : "<unknown>");
 	wlr_log(WLR_INFO, "GL vendor: %s", glGetString(GL_VENDOR));
 	wlr_log(WLR_INFO, "GL renderer: %s", glGetString(GL_RENDERER));
 	wlr_log(WLR_INFO, "Supported GLES2 extensions: %s", exts_str);
@@ -551,7 +560,9 @@ struct wlr_renderer *wlr_gles2_renderer_create(struct wlr_egl *egl) {
 		free(renderer);
 		return NULL;
 	}
-	if (!check_gl_ext(exts_str, "GL_EXT_unpack_subimage")) {
+	bool has_unpack_subimage = check_gl_ext(exts_str, "GL_EXT_unpack_subimage") ||
+		is_gles3_or_newer(version_str);
+	if (!has_unpack_subimage) {
 		wlr_log(WLR_ERROR, "GL_EXT_unpack_subimage not supported");
 		free(renderer);
 		return NULL;
