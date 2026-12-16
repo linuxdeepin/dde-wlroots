@@ -12,6 +12,7 @@
 struct wlr_primary_selection_source;
 
 struct wlr_xwm_selection;
+struct wlr_xwm;
 
 struct wlr_drag;
 struct wlr_data_source;
@@ -85,6 +86,10 @@ int xwm_handle_xfixes_selection_notify(struct wlr_xwm *xwm,
 bool data_source_is_xwayland(struct wlr_data_source *wlr_source);
 bool primary_selection_source_is_xwayland(
 	struct wlr_primary_selection_source *wlr_source);
+bool data_source_is_from_xwm(struct wlr_data_source *wlr_source,
+	struct wlr_xwm *xwm);
+bool primary_selection_source_is_from_xwm(
+	struct wlr_primary_selection_source *wlr_source, struct wlr_xwm *xwm);
 
 void xwm_seat_handle_start_drag(struct wlr_xwm *xwm, struct wlr_drag *drag);
 
