@@ -928,7 +928,13 @@ static bool drm_connector_commit_state(struct wlr_drm_connector *conn,
 	struct wlr_drm_backend *drm = conn->backend;
 
 	if (!drm->session->active) {
-		return false;
+		// Allow disabling outputs during session deactivation (e.g. VT switch).
+		// At this point DRM master is still held, so the disable commit can
+		// succeed. Without this, CRTCs stay enabled when master is dropped,
+		// and the kernel may not release them for fbcon on all outputs.
+		if (output_pending_enabled(&conn->output, state)) {
+			return false;
+		}
 	}
 
 	if (test_only && (state->committed & COMMIT_OUTPUT_STATE) == 0) {
