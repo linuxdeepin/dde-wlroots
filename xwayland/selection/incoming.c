@@ -319,6 +319,29 @@ static const struct wlr_primary_selection_source_impl
 	.destroy = primary_selection_source_destroy,
 };
 
+bool data_source_is_from_xwm(struct wlr_data_source *wlr_source,
+		struct wlr_xwm *xwm) {
+	if (!data_source_is_xwayland(wlr_source)) {
+		return false;
+	}
+
+	struct x11_data_source *source =
+		data_source_from_wlr_data_source(wlr_source);
+	return source->selection->xwm == xwm;
+}
+
+bool primary_selection_source_is_from_xwm(
+		struct wlr_primary_selection_source *wlr_source,
+		struct wlr_xwm *xwm) {
+	if (!primary_selection_source_is_xwayland(wlr_source)) {
+		return false;
+	}
+
+	struct x11_primary_selection_source *source =
+		wl_container_of(wlr_source, source, base);
+	return source->selection->xwm == xwm;
+}
+
 static bool source_get_targets(struct wlr_xwm_selection *selection,
 		struct wl_array *mime_types, struct wl_array *mime_types_atoms) {
 	struct wlr_xwm *xwm = selection->xwm;
