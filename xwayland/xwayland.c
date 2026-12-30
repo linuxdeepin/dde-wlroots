@@ -33,16 +33,37 @@ static void handle_server_start(struct wl_listener *listener, void *data) {
 
 static void xwayland_mark_ready(struct wlr_xwayland *xwayland) {
 	assert(xwayland->server->wm_fd[0] >= 0);
-	xwayland->xwm = xwm_create(xwayland, xwayland->server->wm_fd[0]);
+
+	struct wlr_xwm *xwm = xwm_create(xwayland, xwayland->server->wm_fd[0]);
 	// xwm_create takes ownership of wm_fd[0] under all circumstances
 	xwayland->server->wm_fd[0] = -1;
 
-	if (!xwayland->xwm) {
+	if (xwm == NULL) {
+		/*
+		 * Keep the previous XWM registered. Assigning NULL here would
+		 * orphan it with its seat listeners still linked to the seat.
+		 */
 		return;
 	}
 
-	if (xwayland->seat) {
-		xwm_set_seat(xwayland->xwm, xwayland->seat);
+	struct wlr_seat *seat = xwayland->seat;
+	if (xwayland->xwm != NULL) {
+		/*
+		 * A new Xwayland server is ready while the previous XWM is still
+		 * installed. Destroy it before replacing it, otherwise its seat
+		 * listeners and event source leak and can be used after free.
+		 */
+		xwm_destroy(xwayland->xwm);
+	}
+
+	xwayland->xwm = xwm;
+
+	if (seat != NULL) {
+		/*
+		 * xwm_destroy() cleared the xwayland's seat; restore it for the
+		 * new XWM.
+		 */
+		wlr_xwayland_set_seat(xwayland, seat);
 	}
 
 	if (xwayland->cursor_buffer != NULL) {
