@@ -1,3 +1,10 @@
+dde-wlroots (0.20.2.4) unstable; urgency=medium
+
+  * xwayland: ignore the internal no-focus window (#16)
+  * xwayland: add wlr_xwayland_surface_set_allowed_actions
+
+ -- rewine <luhongxu@deepin.org>  Wed, 30 Dec 2026 10:26:46 +0800
+
 dde-wlroots (0.20.2.3) unstable; urgency=medium
 
   * xwayland: clear states absent from _NET_WM_STATE
